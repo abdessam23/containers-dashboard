@@ -1,9 +1,9 @@
 import os
 from openai import AsyncOpenAI
-from models import AIJobFeedback
+from modules import AIJobFeedback
 
 # Initialize the async client
-client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+client = AsyncOpenAI(api_key=os.getenv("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"))
 
 SYSTEM_PROMPT = """
 You are an expert technical career advisor. Evaluate the candidate against the job offer.
