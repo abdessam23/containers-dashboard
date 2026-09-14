@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException
-from models import AIJobFeedback
+from modules import AIJobFeedback
 from ai_agent import evaluate_candidate_match
 from database import fetch_user_profile, fetch_job_offer # Your DB bridge functions
 
