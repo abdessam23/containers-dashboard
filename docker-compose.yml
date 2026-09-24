@@ -1,8 +1,23 @@
 service:
   DB:
-#database section
+    build: postgresql:16
+    container_name: postges
+    ports:
+      - "5432"
+    network:
+      - dashnetwork
 
- web:
-   b
+  Djweb:
+    build: 
+
+  redis:
+  celery:
+
+  network:
+    dashnetwork:
+      device : bridge
+
+
+
   
   
