@@ -8,6 +8,6 @@ RUN apt-get update \
   
 COPY tools/scripts.sh /app/
 RUN python3 -m venv venv \
-RUN chmod 777 /app/scripts.sh
+    && chmod 777 /app/scripts.sh
 
 CMD ["/app/scripts.sh"]

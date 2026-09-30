@@ -1,21 +1,34 @@
-service:
-  DB:
-    build: postgresql:16
-    container_name: postges
-    ports:
-      - "5432"
-    network:
+services:
+  db:
+    image: postgres:17-alpine  
+    restart: unless-stopped
+    env_file:
+      - .env 
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
       - dashnetwork
 
-  Djweb:
-    build: 
+  web:
+    build: ./web 
+    container_name: web
+    
+    ports:
+      - "8000:8000"
+    # volumes:
+    #   - ./web:/app  
+    depends_on:
+      - db
+    networks:
+      - dashnetwork
 
-  redis:
-  celery:
+# This tells Docker to manage the database storage safely
+volumes:
+  postgres_data:
 
-  network:
-    dashnetwork:
-      device : bridge
+networks:
+  dashnetwork:
+    driver: bridge
 
 
 
