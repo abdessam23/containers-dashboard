@@ -21,6 +21,17 @@ services:
       - db
     networks:
       - dashnetwork
+  nginx:
+    image: nginx:alpine
+    container_name: nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - web
+    networks:
+      - dashnetwork
 
 # This tells Docker to manage the database storage safely
 volumes:
