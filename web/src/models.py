@@ -1,25 +1,31 @@
-from django.models import models
+from django.db import models
 
+class TargetImage(models.Model):
+    name = models.CharField(max_length=100)
+    
+    def __str__(self):
+        return self.name
 
-class TargetImage(models.model):
-    name = models.models.CharField(_(""), max_length=100)
-    def __init__(self,name):
-        self.name = name
+class ScanReport(models.Model):
+    # This automatically creates 'target_image_id' in PostgreSQL
+    target_image = models.ForeignKey(TargetImage, on_delete=models.CASCADE)
+    
+    # auto_now_add=True automatically sets the time to "now" when the report is created
+    time_im = models.DateTimeField(auto_now_add=True)
+    
+    total_vulnerabilities = models.IntegerField(default=0)
 
+    def __str__(self):
+        return f"Report for {self.target_image.name}"
 
-class ScanReport(models.model):
-    target_image_id = models.models.IntegerField((""))
-    time_im = models.models.TimeField((""), auto_now=False, auto_now_add=False)
-    total_vulnarabilities = models.models.IntegerField((""))
-    def __init__(self,target_img):
-        self.target_image_id = target_img
+class Vulnerability(models.Model):
+    # This automatically creates 'scan_report_id' in PostgreSQL
+    scan_report = models.ForeignKey(ScanReport, on_delete=models.CASCADE)
+    
+    name = models.CharField(max_length=100)
+    
+    # null=True allows this field to be empty before the AI generates the fix
+    fix_code = models.TextField(null=True, blank=True)
 
-class Vulnerabilies(models.model):
-    scanrport_id = models.models.IntegerField((""))
-    name = models.models.CharField((""), max_length=100)
-    fix_code = models.models.TextField((""))
-    def __init__(self,scanreport_id,name):
-        self.scanrport_id = scanreport_id
-        self.name = name
-        
-
+    def __str__(self):
+        return self.name
