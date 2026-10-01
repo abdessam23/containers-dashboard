@@ -1,17 +1,20 @@
 all: up
 
-up: docker compose -d up
+up :
+	docker compose  up -d
+down: 
+	docker compose down -v
 
-down: docker compose down -v
+stop: 
+	docker compose stop
 
-stop: docker compose stop
-
-start: docker compose start 
+start: 
+	docker compose start 
 
 clean : stop
 	docker compose rm ${docker ps}
 fclean: clean 
-	docker compose prune -v
+	docker compose rmi -v
 
 
 re :  fclean all
