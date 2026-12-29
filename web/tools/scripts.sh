@@ -1,9 +1,7 @@
-#!/bin/bash
+#!/bin/sh
+set -eu
 
-pip install django 
-django-admin startproject dashboard app
-ls 
-cd app
-python3 manage.py startapp monitor
-# gunicorn myproject.wsgi:application 
-python3 manage.py runserver  0.0.0.0:8000
+cd /app
+python manage.py migrate --noinput
+python manage.py collectstatic --noinput
+exec gunicorn --bind 0.0.0.0:8000 --timeout 360 dashboard.wsgi:application

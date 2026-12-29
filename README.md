@@ -1,94 +1,287 @@
-# Local matching pipeline (spaCy + Sentence-Transformers)
+# Container Security Dashboard
 
-## Setup
+A Django dashboard for storing Trivy image-scan history, triaging findings, and
+generating optional AI-assisted remediation recommendations. Django runs under
+Gunicorn in `web`; Nginx is the only published application service, and
+PostgreSQL data is kept in the `postgres_data` named volume.
 
-```bash
-pip install spacy sentence-transformers numpy
-python -m spacy download en_core_web_sm
+## Services
+
+The Docker Compose stack contains three services:
+
+- `db`: PostgreSQL 17, exposed only inside the Docker network.
+- `web`: Django application served by Gunicorn on port 8000, with Trivy installed
+  for registry image scans.
+- `nginx`: public reverse proxy on port 80.
+
+The stack uses:
+
+- `postgres_data`: persistent PostgreSQL data.
+- `static_data`: collected Django static files shared with Nginx.
+- `trivy_cache`: cached vulnerability database for Trivy.
+- `dashnetwork`: private bridge network for communication between services.
+
+On web-container startup, migrations are applied, static files are collected,
+and Gunicorn starts automatically. The process is implemented in
+`web/tools/scripts.sh`.
+
+## Current setup behavior
+
+The project setup has also been checked and corrected in the following ways:
+
+- The Makefile uses valid Docker Compose commands and exposes its targets as
+  non-file targets.
+- `make up` builds and starts the stack.
+- `.env` must use `KEY=value` syntax; PostgreSQL and Django settings are
+  read from it.
+- Docker Compose configuration is validated before containers are started.
+- Database migrations run automatically in the `web` container.
+- Django static files are collected into `static_data` for Nginx.
+- The application is reachable on port 80 through Nginx.
+- Staff users can start Trivy scans of registry-accessible images from the
+  dashboard; the host Docker socket is not mounted into the web container.
+- No Django account is created automatically; a supervisor must be created
+  once with `createsuperuser`.
+
+## Prerequisites
+
+- Docker Engine
+- Docker Compose v2 (`docker compose`)
+- GNU Make
+- Optional: Trivy on your host, only if you want to scan outside the dashboard
+  or upload a report manually
+
+Verify the Docker installation with:
+
+```sh
+docker compose version
+docker --version
+make --version
 ```
 
-## Files
+## Configure the environment
 
-- `extractor.py` — text → clean technical keyword list
-- `vectorizer.py` — keyword list → embedding vector (local model, no API call)
-- `matcher.py` — client vector vs. stored job vectors → top N by cosine similarity
-- `pipeline.py` — glue code, marks where each step is triggered
+Create `.env` from the provided example:
 
-## Wiring it into Django (Flask/FastAPI: same idea, different hook point)
-
-Store both the detected keywords and the vector alongside each profile and
-each job offer, and recompute only when the underlying text changes:
-
-```python
-# models.py
-from django.db import models
-
-class ClientProfile(models.Model):
-    raw_bio_text = models.TextField()
-    detected_skills = models.JSONField(default=list)
-    profile_vector = models.JSONField(default=list)  # or pgvector's VectorField(384)
-
-class JobOffer(models.Model):
-    description = models.TextField()
-    detected_skills = models.JSONField(default=list)
-    job_vector = models.JSONField(default=list)
+```sh
+cp .env.example .env
 ```
 
-```python
-# signals.py
-from django.db.models.signals import post_save
-from django.dispatch import receiver
-from pipeline import compute_profile_vector, compute_job_vector
-from .models import ClientProfile, JobOffer
+The file must use `KEY=value` syntax, one setting per line. Do not use `:` or
+other separators. Example values:
 
-@receiver(post_save, sender=ClientProfile)
-def refresh_profile_vector(sender, instance, **kwargs):
-    keywords, vector = compute_profile_vector(instance.raw_bio_text)
-    # .update() instead of .save() to avoid re-triggering this signal
-    ClientProfile.objects.filter(pk=instance.pk).update(
-        detected_skills=keywords, profile_vector=vector.tolist()
-    )
-
-@receiver(post_save, sender=JobOffer)
-def refresh_job_vector(sender, instance, **kwargs):
-    keywords, vector = compute_job_vector(instance.description)
-    JobOffer.objects.filter(pk=instance.pk).update(
-        detected_skills=keywords, job_vector=vector.tolist()
-    )
+```dotenv
+POSTGRES_DB=container_security
+POSTGRES_USER=container_security
+POSTGRES_PASSWORD=replace-with-a-strong-password
+DJANGO_SECRET_KEY=replace-with-a-long-random-secret
+DJANGO_DEBUG=False
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+ANTHROPIC_API_KEY=
+ANTHROPIC_MODEL=claude-3-5-haiku-latest
 ```
 
-Then on dashboard load:
+Environment variable details:
 
-```python
-import numpy as np
-from pipeline import get_top_matches_for_client
+- `POSTGRES_DB`: PostgreSQL database name.
+- `POSTGRES_USER`: PostgreSQL application user.
+- `POSTGRES_PASSWORD`: PostgreSQL application password.
+- `DJANGO_SECRET_KEY`: required Django signing key. Use a strong, unique value.
+- `DJANGO_DEBUG`: Django debug mode; use `False` outside local development.
+- `DJANGO_ALLOWED_HOSTS`: comma-separated host names.
+- `ANTHROPIC_API_KEY`: optional Anthropic API key for AI recommendations.
+- `ANTHROPIC_MODEL`: model used when the Anthropic key is configured.
 
-client_vector = np.array(client.profile_vector)
-job_vectors = {
-    job.id: np.array(job.job_vector)
-    for job in JobOffer.objects.exclude(job_vector=[])
+Keep `.env` private and avoid committing credentials or API keys.
+
+## Start the project
+
+Build and start the complete stack:
+
+```sh
+make up
+```
+
+The equivalent Docker Compose command is:
+
+```sh
+docker compose up --build -d
+```
+
+Check that all services are running:
+
+```sh
+docker compose ps
+```
+
+Both PostgreSQL and the web stack should report a running or healthy state.
+Open <http://localhost/>. The root URL redirects unauthenticated users to
+`/accounts/login/`.
+
+## Create an account
+
+No login is created automatically. Create a Django supervisor account with:
+
+```sh
+docker compose exec web python manage.py createsuperuser
+```
+
+Enter a username and password when prompted. Then sign in at
+<http://localhost/>. The Django administration site is at
+<http://localhost/admin/>.
+
+To list existing Django accounts:
+
+```sh
+docker compose exec web python manage.py shell -c \
+  "from django.contrib.auth import get_user_model; u=get_user_model(); print(list(u.objects.values_list('username', 'is_superuser')))"
+```
+
+## Scan an image from the dashboard
+
+Trivy is installed in the `web` image, so you do not need to install it on the
+host to use the dashboard scanner. Sign in as a staff user, enter an image
+reference such as `nginx:alpine` in the **Scan a container image** form, then
+select **Run Trivy scan**. The report is saved and its vulnerability findings
+appear in the dashboard.
+
+The scanner accesses images from registries using Trivy's remote image source.
+The image must be available to the web container, and private registries must
+be configured with credentials accessible to that container. Images that exist
+only in the host's local Docker daemon are not scanned: the Docker socket is
+intentionally not mounted into the web container. Scans may take several
+minutes, depending on image size and registry speed.
+
+To scan an image manually on the host instead, install Trivy locally, create a
+JSON report, and submit it to the existing authenticated ingest endpoint as
+described below.
+
+## Make targets
+
+The Makefile provides shortcuts for common Docker Compose operations:
+
+| Command | Action |
+| --- | --- |
+| `make up` / `make all` | Build and start the complete stack in the background |
+| `make down` | Stop and remove containers and volumes |
+| `make stop` | Stop containers without removing them |
+| `make start` | Start previously stopped containers |
+| `make clean` | Stop containers, then remove containers and volumes |
+| `make fclean` | Run `clean`, remove Compose images, volumes, and orphan containers |
+| `make re` | Perform `fclean`, then start the stack again |
+
+View the commands without executing them:
+
+```sh
+make -n up
+make -n clean
+make -n fclean
+make -n re
+```
+
+Warning: `make down`, `make clean`, `make fclean`, and `make re` can remove
+PostgreSQL data. Back up the `postgres_data` volume before using them if the
+database must be retained.
+
+## Verify and inspect the application
+
+Check the public login page:
+
+```sh
+curl --head http://localhost/accounts/login/
+```
+
+It should return `HTTP/1.1 200 OK`. The `/` path should redirect to the login
+page for unauthenticated requests.
+
+Show service logs:
+
+```sh
+docker compose logs --tail=50
+docker compose logs --tail=50 web
+docker compose logs --tail=50 db
+docker compose logs --tail=50 nginx
+```
+
+Follow live logs:
+
+```sh
+docker compose logs -f web
+```
+
+Open a shell in the web container:
+
+```sh
+docker compose exec web sh
+```
+
+Open PostgreSQL through the database container:
+
+```sh
+docker compose exec db psql -U container_security -d container_security
+```
+
+Replace the database credentials if your `.env` values differ.
+
+## Manual Django setup
+
+For a local setup outside Docker, run the following from `web/src` with a Python
+environment configured and database variables available:
+
+```sh
+python manage.py makemigrations scanner
+python manage.py migrate
+python manage.py createsuperuser
+```
+
+## Ingest a Trivy JSON report
+
+The authenticated `POST /reports/ingest/` endpoint accepts a raw JSON request
+body or a multipart file field named `report`. Trivy's `ArtifactName` (or
+`Metadata.RepoTags`) identifies the target image. A multipart `image` field
+can override that name. The endpoint stores structured vulnerability data and
+does not retain the submitted JSON.
+
+Example scan and upload:
+
+```sh
+trivy image --format json --output trivy-report.json nginx:alpine
+```
+
+The endpoint requires a logged-in supervisor session and Django CSRF
+protection. Sign in through the browser before posting from an HTTP client.
+Include the authenticated session cookie and CSRF token when posting with
+`curl`.
+Malformed JSON and invalid report structures return a JSON error with HTTP 400.
+
+Minimal sample payload:
+
+```json
+{
+  "ArtifactName": "nginx:alpine",
+  "Results": [
+    {
+      "Target": "nginx:alpine (alpine 3.20.3)",
+      "Type": "alpine",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2025-1234",
+          "PkgName": "openssl",
+          "Severity": "HIGH",
+          "InstalledVersion": "3.3.2-r0",
+          "FixedVersion": "3.3.2-r1"
+        }
+      ]
+    }
+  ]
 }
-top = get_top_matches_for_client(client_vector, job_vectors, top_n=3, threshold=0.80)
-# -> [(job_id, score), ...] sorted best-first
 ```
 
-## A note on combining this with the earlier LLM-based service
+## Test
 
-This pipeline is built for speed and volume: it can instantly rank a
-client against hundreds of jobs with no per-request cost, which is exactly
-what a "top 3 matches" dashboard widget needs. What it can't do is explain
-*why* — it gives you a percentage, not a written recommendation of what
-skills to add or how the candidate's experience level fits.
+Run the focused Django workflow tests with:
 
-The `matching_service.py` from the LLM-based version earlier is good at
-exactly that, but too slow/costly to run against every job for every
-client. A natural combination:
-
-1. Use this pipeline to instantly filter down to the client's top 3
-   matches (cheap, runs on every dashboard load).
-2. Only when the client clicks into one of those 3 offers, call the
-   Claude-based `score_client_for_offer` for the detailed percentage +
-   written feedback (expensive-ish, but now only called on demand for one
-   job at a time instead of the whole catalog).
-
-Happy to wire that combined flow up if it's useful — just say the word.
+```sh
+cd web/src
+DJANGO_SECRET_KEY=local-test-secret python manage.py test scanner
+```
