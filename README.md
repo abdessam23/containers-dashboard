@@ -5,6 +5,8 @@ generating optional AI-assisted remediation recommendations. Django runs under
 Gunicorn in `web`; Nginx is the only published application service, and
 PostgreSQL data is kept in the `postgres_data` named volume.
 
+See the [changelog](CHANGELOG.md) for the Gemini migration and configuration changes.
+
 ## Services
 
 The Docker Compose stack contains three services:
