@@ -77,8 +77,8 @@ POSTGRES_PASSWORD=replace-with-a-strong-password
 DJANGO_SECRET_KEY=replace-with-a-long-random-secret
 DJANGO_DEBUG=False
 DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
-ANTHROPIC_API_KEY=
-ANTHROPIC_MODEL=claude-3-5-haiku-latest
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.5-flash
 ```
 
 Environment variable details:
@@ -89,8 +89,8 @@ Environment variable details:
 - `DJANGO_SECRET_KEY`: required Django signing key. Use a strong, unique value.
 - `DJANGO_DEBUG`: Django debug mode; use `False` outside local development.
 - `DJANGO_ALLOWED_HOSTS`: comma-separated host names.
-- `ANTHROPIC_API_KEY`: optional Anthropic API key for AI recommendations.
-- `ANTHROPIC_MODEL`: model used when the Anthropic key is configured.
+- `GEMINI_API_KEY`: optional Gemini API key for AI recommendations.
+- `GEMINI_MODEL`: model used when the Gemini key is configured.
 
 Keep `.env` private and avoid committing credentials or API keys.
 

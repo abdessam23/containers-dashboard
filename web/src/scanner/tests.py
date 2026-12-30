@@ -183,6 +183,22 @@ class ScannerWorkflowTests(TestCase):
             vulnerability.triage_status, Vulnerability.TriageStatus.IN_PROGRESS
         )
 
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "test-key", "GEMINI_MODEL": "test-model"})
+    @patch("scanner.services.remediation.urlopen")
+    def test_gemini_recommendation(self, urlopen):
+        report = ScanReport(target_image=TargetImage(name="example"))
+        finding = Vulnerability(scan_report=report, cve_id="CVE-2025-1234")
+        response = urlopen.return_value.__enter__.return_value
+        response.read.return_value = b'{"candidates":[{"content":{"parts":[{"text":"Upgrade"}]}}]}'
+        self.assertEqual(generate_remediation(finding), "Upgrade")
+        request = urlopen.call_args.args[0]
+        self.assertTrue(request.full_url.endswith("/test-model:generateContent"))
+        self.assertEqual(request.get_header("X-goog-api-key"), "test-key")
+        self.assertIn(finding.cve_id, json.loads(request.data)["contents"][0]["parts"][0]["text"])
+        response.read.return_value = b'{"candidates":[]}'
+        with self.assertRaises(RemediationError):
+            generate_remediation(finding)
+
     def test_missing_api_key_fails_with_clear_error(self):
         target = TargetImage.objects.create(name="nginx:alpine")
         report = ScanReport.objects.create(target_image=target)
@@ -193,8 +209,8 @@ class ScannerWorkflowTests(TestCase):
             severity=Vulnerability.Severity.HIGH,
         )
 
-        with patch.dict("os.environ", {"ANTHROPIC_API_KEY": ""}):
-            with self.assertRaisesRegex(RemediationError, "ANTHROPIC_API_KEY"):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": ""}):
+            with self.assertRaisesRegex(RemediationError, "GEMINI_API_KEY"):
                 generate_remediation(vulnerability)
 
     @patch("scanner.services.trivy.subprocess.run")
