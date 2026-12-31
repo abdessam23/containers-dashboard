@@ -3,36 +3,50 @@
 {% block title %}Dashboard | Container Security{% endblock %}
 
 {% block content %}
-  <h1>Container security dashboard</h1>
+  <h1>Security overview</h1>
   <p class="muted">Review scan history, prioritize findings, and track remediation.</p>
 
   <section class="stats" aria-label="Security summary">
     <div class="card">
+      <span class="symbol"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg></span>
       <span class="stat-label">Target images</span>
       <strong class="stat-value">{{ total_images }}</strong>
     </div>
     <div class="card">
+      <span class="symbol"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4"/></svg></span>
       <span class="stat-label">Scan reports</span>
       <strong class="stat-value">{{ total_reports }}</strong>
     </div>
     <div class="card">
+      <span class="symbol"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM12 8v5M12 16v.1"/></svg></span>
       <span class="stat-label">Critical and high findings</span>
       <strong class="stat-value">{{ critical_high_count }}</strong>
     </div>
   </section>
 
   {% if can_scan_images %}
-    <section class="card section">
+    <section class="scan card section">
+      <svg class="art" aria-hidden="true" viewBox="0 0 260 140" fill="none" stroke="#68e8cf">
+        <defs>
+          <g id="box">
+            <path fill="#173e55" d="M0 0l35 18v40L0 76l-35-18V18z"/>
+            <path fill="#236465" d="M0 0l35 18L0 36l-35-18z"/>
+            <path d="M0 36v40M-17 9l35 18v14"/>
+          </g>
+        </defs>
+        <g opacity=".4" stroke-dasharray="4 4">
+          <path d="M0 50l180 90M70 0l190 95M0 110L220 0M100 140l160-80"/>
+        </g>
+        <use href="#box" x="80" y="43" opacity=".55"/>
+        <use href="#box" x="162" y="43" opacity=".75"/>
+        <use href="#box" x="121" y="12"/>
+      </svg>
       <h2>Scan a container image</h2>
-      <p class="muted">
-        Scan an image available from a container registry. The web service runs
-        Trivy remotely and does not access images stored only in your local Docker daemon.
-      </p>
+      <p>Trivy scans images from a registry. Local-only Docker images are unavailable.</p>
       <form class="filters" method="post" action="{% url 'scanner:scan_image' %}">
         {% csrf_token %}
         <div>
-          <label for="image">Image reference</label>
-          <input id="image" name="image" type="text" required maxlength="255"
+          <input aria-label="Image reference" id="image" name="image" type="text" required maxlength="255"
                  placeholder="nginx:alpine" autocomplete="off">
         </div>
         <button type="submit">Run Trivy scan</button>
@@ -40,7 +54,7 @@
     </section>
   {% endif %}
 
-  <section class="card section">
+  <section id="reports" class="card section">
     <h2>Latest scan reports</h2>
     {% if latest_reports %}
       <div class="table-wrap">
@@ -51,22 +65,22 @@
           <tbody>
             {% for report in latest_reports %}
               <tr>
-                <td>{{ report.target_image.name }}</td>
+                <td><a href="?q={{ report.target_image.name|urlencode }}#triage" title="Search findings by image name">{{ report.target_image.name }}</a></td>
                 <td>{{ report.scanned_at|date:"Y-m-d H:i" }} UTC</td>
-                <td>{{ report.vulnerability_count }}</td>
+                <td>{{ report.vulnerability_count }}<span class="mobile-label"> vulnerabilit{{ report.vulnerability_count|pluralize:"y,ies" }}</span></td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
     {% else %}
-      <p class="muted">No scan reports have been ingested.</p>
+      <p class="empty muted">No scan reports yet.</p>
     {% endif %}
   </section>
 
-  <section class="card section">
-    <h2>Vulnerability triage</h2>
-    <form class="filters" method="get">
+  <section id="triage" class="card section">
+    <h2>Vulnerability triage <span class="count">{{ page.paginator.count }}</span></h2>
+    <form class="filters" method="get" action="#triage">
       <div>
         <label for="q">Search findings</label>
         <input id="q" name="q" type="search" value="{{ query }}" placeholder="CVE, package, or image">
@@ -90,6 +104,9 @@
         </select>
       </div>
       <button type="submit">Apply filters</button>
+      {% if query or selected_severity or selected_status %}
+        <a href="{% url 'scanner:dashboard' %}#triage">Clear filters</a>
+      {% endif %}
     </form>
 
     <div class="table-wrap section">
@@ -107,7 +124,7 @@
                 <span class="muted">{{ vulnerability.package_name|default:"Package not specified" }}</span>
               </td>
               <td>{{ vulnerability.scan_report.target_image.name }}</td>
-              <td class="severity severity-{{ vulnerability.severity|lower }}">{{ vulnerability.get_severity_display }}</td>
+              <td><span class="severity severity-{{ vulnerability.severity|lower }}">{{ vulnerability.get_severity_display }}</span></td>
               <td>
                 <form class="inline-form" method="post" action="{% url 'scanner:update_triage_status' vulnerability.pk %}">
                   {% csrf_token %}
@@ -125,7 +142,7 @@
                   <button type="submit">{% if vulnerability.fix_code %}Regenerate{% else %}Suggest fix{% endif %}</button>
                 </form>
                 {% if vulnerability.fix_code %}
-                  <div class="fix">{{ vulnerability.fix_code }}</div>
+                  <details><summary>View fix</summary><div class="fix">{{ vulnerability.fix_code }}</div></details>
                 {% endif %}
               </td>
             </tr>
@@ -138,13 +155,13 @@
     <nav class="pagination" aria-label="Vulnerability pages">
       <span>
         {% if page.has_previous %}
-          <a href="?q={{ query|urlencode }}&severity={{ selected_severity|urlencode }}&status={{ selected_status|urlencode }}&page={{ page.previous_page_number }}">Previous</a>
+          <a href="?q={{ query|urlencode }}&severity={{ selected_severity|urlencode }}&status={{ selected_status|urlencode }}&page={{ page.previous_page_number }}#triage">Previous</a>
         {% endif %}
       </span>
       <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
       <span>
         {% if page.has_next %}
-          <a href="?q={{ query|urlencode }}&severity={{ selected_severity|urlencode }}&status={{ selected_status|urlencode }}&page={{ page.next_page_number }}">Next</a>
+          <a href="?q={{ query|urlencode }}&severity={{ selected_severity|urlencode }}&status={{ selected_status|urlencode }}&page={{ page.next_page_number }}#triage">Next</a>
         {% endif %}
       </span>
     </nav>

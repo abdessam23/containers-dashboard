@@ -7,7 +7,7 @@
     <h1>Supervisor sign in</h1>
     <p class="muted">Sign in to review scans and triage vulnerabilities.</p>
     {% if form.errors %}
-      <p class="messages error">The username or password was not accepted.</p>
+      <p class="messages error" role="alert">The username or password was not accepted.</p>
     {% endif %}
     <form method="post">
       {% csrf_token %}
